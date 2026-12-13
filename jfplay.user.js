@@ -5,6 +5,10 @@
 // @description  Play movies and episodes from the Jellyfin web UI in a desktop player (MPC-HC, mpv.net, mpc-qt) through jfplay.exe.
 // @author       zotabee
 // @license      MIT
+// @homepageURL  https://github.com/zotabee/jfplay
+// @supportURL   https://github.com/zotabee/jfplay/issues
+// @downloadURL  https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js
+// @updateURL    https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js
 // @match        http://localhost:8096/web/*
 // @match        http://127.0.0.1:8096/web/*
 // @run-at       document-start

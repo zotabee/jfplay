@@ -15,16 +15,21 @@ Trailers, theme videos, music and live TV channels still play in the browser.
 
 ## Requirements
 
-- Windows 11 x64 (or a Windows 10 edition still supported by .NET 11), with the Jellyfin server on the same PC: jfplay opens the file path the server sees.
+- Windows 11 x64 (or a Windows 10 edition still supported by .NET 11), with the Jellyfin server installed on the same PC, on Windows itself (not in Docker or WSL): jfplay opens the exact file path the server reports.
 - The [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) to build jfplay.exe: `winget install Microsoft.DotNet.SDK.11`
 - A browser with [Violentmonkey](https://violentmonkey.github.io/) (tested with LibreWolf).
 - A player: MPC-HC, mpv.net, mpc-qt, or any player with a command line.
 
 ## Install
 
-1. Run `install.ps1` in PowerShell. It builds jfplay.exe, copies it and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay`, and registers `jfplay:` links for your Windows user (no admin rights needed). If you downloaded the project as a zip, Windows blocks its scripts: run `Get-ChildItem -Recurse | Unblock-File` in the folder first.
-2. Install `jfplay.user.js` in Violentmonkey. If Jellyfin is not at `http://localhost:8096`, add your address in the script's settings in Violentmonkey as a match rule ending in `/web/*`, for example `http://192.168.1.10:8096/web/*`.
-3. Reload Jellyfin and press Play. The first time, the browser asks whether Jellyfin may open jfplay links: tick **Always allow** and click **Open link**.
+1. Get the project: `git clone https://github.com/zotabee/jfplay`, or **Code > Download ZIP** on GitHub and unzip it.
+2. In that folder, run `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Windows blocks scripts by default; `-ExecutionPolicy Bypass` lifts that for this one run only. The script builds jfplay.exe, copies it and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay`, and registers `jfplay:` links for your Windows user (no admin rights needed).
+3. Open [jfplay.user.js](https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js) with Violentmonkey installed and click **Install**. Violentmonkey then keeps the script up to date. If Jellyfin is not at `http://localhost:8096`, add your address in the script's settings in Violentmonkey as a match rule ending in `/web/*`, for example `http://192.168.1.10:8096/web/*`.
+4. Reload Jellyfin and press Play. The first time, the browser asks whether Jellyfin may open jfplay links: tick **Always allow** and click **Open link**.
+
+## Update
+
+Violentmonkey updates the userscript by itself. For jfplay.exe, get the new version (`git pull`, or a new zip) and run the install command again; your `jfplay.ini` is kept.
 
 ## Settings
 
@@ -43,9 +48,9 @@ close = /close
 ```
 
 - `{file}` is the video, `{start}` / `{startms}` the start position in seconds / milliseconds, `{close}` the section's `close` line when `close_at_end = yes`.
-- To add another player, add a section with its `path` and `args`, then put its name in `player =`.
+- To add another player, add a section with its `path` and `args` (write `"{file}"` with the double quotes, since file names contain spaces), then put its name in `player =`.
 - `allow_network_paths = yes` allows videos on `\\server\share` paths. Mapped drive letters (`Z:\`) always work.
-- A mistyped or misplaced setting stops Play with a message that names the line.
+- A misspelled or misplaced setting name stops Play with a message that names the line; a wrong value (yes/no, player name, player path) stops it with a message that names the setting. Everything after `=` is the value, so a `;` comment at the end of a line would be passed to the player.
 
 The switches in the default file were checked against MPC-HC 2.8.6, mpv.net 7.1.2 and mpc-qt 26.07:
 
@@ -53,7 +58,7 @@ The switches in the default file were checked against MPC-HC 2.8.6, mpv.net 7.1.
 |---|---|
 | MPC-HC | `/new` opens its own window. Without it, MPC-HC hands the file to a window that is already open and ignores `/fullscreen`. `/close` only works together with `/play`. If "Remember file position" is on in MPC-HC, it wins over `/start 0`. |
 | mpv.net | `--process-instance=multi` is needed. Without it, mpv.net drops every option when one of its windows is already open. `--autocreate-playlist=no` stops it from playing the rest of the folder. `--resume-playback=no` makes Jellyfin's start position win over mpv.net's own "watch later" position. |
-| mpc-qt | Has no command-line switches for fullscreen, start position or closing. Use its own options: "Launch files in fullscreen", "Remember file position", "After playback: Exit". |
+| mpc-qt | Has no command-line switches for fullscreen, start position or closing. Use its own options: "Launch files in fullscreen", "Remember file position", "After playback: Exit". Jellyfin's resume point does not reach mpc-qt; "Remember file position" uses mpc-qt's own history, also when you choose Play from the beginning. |
 
 ## Limitations
 
@@ -68,7 +73,7 @@ Disable the script in Violentmonkey and reload Jellyfin: Play uses the browser a
 
 ## Uninstall
 
-Run `uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
+In the project folder, run `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
 
 ## Security
 

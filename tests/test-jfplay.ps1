@@ -25,29 +25,8 @@ $bin = Join-Path $work 'bin'
 $players = Join-Path $work 'players'
 $media = Join-Path $work 'media'
 $other = Join-Path $work 'other'
-New-Item -ItemType Directory $bin, $players, $media, $other | Out-Null
 $jfplay = Join-Path $bin 'jfplay.exe'
-Copy-Item -LiteralPath $Exe -Destination $jfplay
 $ini = Join-Path $bin 'jfplay.ini'
-
-# Stand-in players: jfplay only checks that the file exists, and --dry-run never starts it.
-foreach ($name in 'mpc-hc64.exe', 'mpvnet.exe', 'mpc-qt.exe') {
-    New-Item -ItemType File (Join-Path $players $name) | Out-Null
-}
-$baseIni = (Get-Content -Raw -LiteralPath $IniSource).Replace('%ProgramFiles%\MPC-HC\mpc-hc64.exe', '%JFPLAY_TEST_PLAYERS%\mpc-hc64.exe')
-$baseIni = $baseIni.Replace('%LOCALAPPDATA%\Programs\mpv.net\mpvnet.exe', '%JFPLAY_TEST_PLAYERS%\mpvnet.exe')
-if (-not $baseIni.Contains('%JFPLAY_TEST_PLAYERS%\mpc-hc64.exe') -or -not $baseIni.Contains('%JFPLAY_TEST_PLAYERS%\mpvnet.exe')) {
-    throw "The player paths in $IniSource are not the default ones; update this test."
-}
-
-# Test media: empty files are enough, jfplay only checks existence and extension.
-$movie = Join-Path $media 'Film été (2020) {start} [1080p].mkv'
-$text = Join-Path $media 'notes.txt'
-$dvd = Join-Path $media 'Some DVD'
-$tool = Join-Path $other 'tool.exe'
-New-Item -ItemType File $movie, $text, $tool | Out-Null
-New-Item -ItemType Directory "$dvd\VIDEO_TS" | Out-Null
-New-Item -ItemType File "$dvd\VIDEO_TS\VIDEO_TS.IFO" | Out-Null
 
 function Hex([string]$s) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($s)).ToLowerInvariant() }
 function Link([string]$path, [long]$ms = 0) { "jfplay:v1/$ms/$(Hex $path)" }
@@ -73,11 +52,38 @@ function Check([string]$name, $r, [int]$code, [string]$expect) {
 function Fail([string]$name, [string]$output) {
     $results.Add([pscustomobject]@{ Ok = 'FAIL'; Test = $name; Code = ''; Output = $output })
 }
+function Skip([string]$name, [string]$why) {
+    $results.Add([pscustomobject]@{ Ok = 'SKIP'; Test = $name; Code = ''; Output = $why })
+}
+$commandKey = 'HKCU:\Software\Classes\jfplay\shell\open\command'
+function RegisteredCommand { (Get-ItemProperty -LiteralPath $commandKey -ErrorAction SilentlyContinue).'(default)' }
 
 $oldPath = $env:PATH
-$env:JFPLAY_TEST_PLAYERS = $players
-$env:PATH = "$players;$oldPath"
 try {
+    New-Item -ItemType Directory $bin, $players, $media, $other | Out-Null
+    Copy-Item -LiteralPath $Exe -Destination $jfplay
+
+    # Stand-in players: jfplay only checks that the file exists, and --dry-run never starts it.
+    foreach ($name in 'mpc-hc64.exe', 'mpvnet.exe', 'mpc-qt.exe') {
+        New-Item -ItemType File (Join-Path $players $name) | Out-Null
+    }
+    $baseIni = (Get-Content -Raw -LiteralPath $IniSource).Replace('%ProgramFiles%\MPC-HC\mpc-hc64.exe', '%JFPLAY_TEST_PLAYERS%\mpc-hc64.exe')
+    $baseIni = $baseIni.Replace('%LOCALAPPDATA%\Programs\mpv.net\mpvnet.exe', '%JFPLAY_TEST_PLAYERS%\mpvnet.exe')
+    if (-not $baseIni.Contains('%JFPLAY_TEST_PLAYERS%\mpc-hc64.exe') -or -not $baseIni.Contains('%JFPLAY_TEST_PLAYERS%\mpvnet.exe')) {
+        throw "The player paths in $IniSource are not the default ones; update this test."
+    }
+    $env:JFPLAY_TEST_PLAYERS = $players
+    $env:PATH = "$players;$oldPath"
+
+    # Test media: empty files are enough, jfplay only checks existence and extension.
+    $movie = Join-Path $media 'Film été (2020) {start} [1080p].mkv'
+    $text = Join-Path $media 'notes.txt'
+    $dvd = Join-Path $media 'Some DVD'
+    $tool = Join-Path $other 'tool.exe'
+    New-Item -ItemType File $movie, $text, $tool | Out-Null
+    New-Item -ItemType Directory "$dvd\VIDEO_TS" | Out-Null
+    New-Item -ItemType File "$dvd\VIDEO_TS\VIDEO_TS.IFO" | Out-Null
+
     # --- players and arguments
     SetIni @{}
     $r = Run @('--dry-run', (Link $movie 1234567))
@@ -128,9 +134,13 @@ try {
 
     # --- command line
     Check 'two arguments -> status, no play' (Run @('--dry-run', (Link $movie), '--register')) 0 'Opens jfplay: links'
-    $before = Test-Path 'HKCU:\Software\Classes\jfplay'
+    $before = RegisteredCommand
     Check '--dry-run --register only shows status' (Run @('--dry-run', '--register')) 0 'Opens jfplay: links'
-    if ((Test-Path 'HKCU:\Software\Classes\jfplay') -ne $before) { Fail 'registry untouched by --dry-run' 'HKCU\Software\Classes\jfplay changed' }
+    Check '--dry-run --unregister only shows status' (Run @('--dry-run', '--unregister')) 0 'Opens jfplay: links'
+    $after = RegisteredCommand
+    if ($after -ne $before) {
+        Fail 'registry untouched by --dry-run' "The jfplay: link command changed from [$before] to [$after]. Run install.ps1 again to restore it."
+    }
     Check 'no arguments -> status' (Run @('--dry-run')) 0 'Opens jfplay: links'
 
     # --- settings file
@@ -151,9 +161,15 @@ try {
     Check 'quoted double spaces kept' (Run @('--dry-run', (Link $movie 0))) 0 '/title "A  B" /new'
     SetIni @{ 'mpc-hc64\.exe' = 'nosuchplayer.exe' }
     Check 'player exe missing' (Run @('--dry-run', (Link $movie))) 1 'was not found'
-    SetIni @{ '%JFPLAY_TEST_PLAYERS%\\mpc-hc64' = 'C:\Programmé\mpc-hc64' }
-    [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini), [Text.Encoding]::GetEncoding(1252))
-    Check 'ANSI ini with an accent' (Run @('--dry-run', (Link $movie))) 1 'C:\Programmé\mpc-hc64.exe'
+    # An ini saved in the PC's ANSI code page, as older editors do (only testable where that code page has 'é').
+    $ansi = [Text.Encoding]::GetEncoding(0)
+    if ($ansi.CodePage -ne 65001 -and $ansi.GetString($ansi.GetBytes('é')) -eq 'é') {
+        SetIni @{ '%JFPLAY_TEST_PLAYERS%\\mpc-hc64' = 'C:\Programmé\mpc-hc64' }
+        [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini), $ansi)
+        Check 'ANSI ini with an accent' (Run @('--dry-run', (Link $movie))) 1 'C:\Programmé\mpc-hc64.exe'
+    } else {
+        Skip 'ANSI ini with an accent' "code page $($ansi.CodePage) has no 'é' or is UTF-8"
+    }
     SetIni @{}
     [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini), [Text.Encoding]::Unicode)
     Check 'UTF-16 ini' (Run @('--dry-run', (Link $movie 0))) 0 '/new /play /fullscreen /start 0 /close'
@@ -168,5 +184,6 @@ finally {
 
 $results | Format-Table -AutoSize -Wrap | Out-String -Width 220
 $failed = @($results | Where-Object Ok -eq 'FAIL').Count
-'{0} passed, {1} failed' -f ($results.Count - $failed), $failed
+$skipped = @($results | Where-Object Ok -eq 'SKIP').Count
+'{0} passed, {1} failed{2}' -f ($results.Count - $failed - $skipped), $failed, $(if ($skipped) { ", $skipped skipped" } else { '' })
 if ($failed) { exit 1 }

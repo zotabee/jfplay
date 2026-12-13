@@ -15,18 +15,29 @@ class FakeXHR {
 }
 const nav = [];
 const timers = [];
+let timerSeq = 0;
 const window = {
   location: { set href(v) { nav.push(v); }, get href() { return 'http://localhost:8096/web/index.html'; } },
 };
 const sandbox = {
   window, XMLHttpRequest: FakeXHR, console: { info() {}, warn() {}, log() {} },
-  setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+  setTimeout: (fn, ms = 0) => { const id = ++timerSeq; timers.push({ id, fn, ms }); return id; },
+  clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
   TextEncoder, Date, Promise, JSON, Object, Array, String, Math, Set, Error,
 };
 window.XMLHttpRequest = FakeXHR;
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox);
-const runTimers = async () => { while (timers.length) { const t = timers.shift(); t.fn(); await new Promise((r) => setImmediate(r)); } };
+// Runs the pending timers whose delay is at most maxMs, shortest delay first, like a real clock would.
+const runTimers = async (maxMs = Infinity) => {
+  for (;;) {
+    const due = timers.filter((t) => t.ms <= maxMs).sort((a, b) => a.ms - b.ms || a.id - b.id)[0];
+    if (!due) return;
+    timers.splice(timers.indexOf(due), 1);
+    due.fn();
+    await new Promise((r) => setImmediate(r));
+  }
+};
 
 // --- 1. config.json gets the plugin -------------------------------------------
 check('config.json gains the plugin name', () => {
@@ -91,7 +102,9 @@ check('other sessions still report', () => { assert.deepEqual(calls, [['start', 
 check('nothing launched before playbackstart', () => assert.deepEqual(nav, []));
 
 events.trigger(player, 'playbackstart', [{}]);
-await runTimers();
+await runTimers(0);
+check('launches on playbackstart, before the 3 s fallback', () => assert.equal(nav.length, 1));
+check('fallback timer cancelled after the launch', () => assert.equal(timers.length, 0));
 check('stops itself via playbackManager.stop', () => assert.equal(stopCalls, 1));
 check('src cleared after stop (onAppClose no-op)', () => assert.equal(player.currentSrc(), null));
 check('opens one jfplay link with ms + hex path', () => {
@@ -104,19 +117,21 @@ check('opens one jfplay link with ms + hex path', () => {
 
 // --- 4. double click within 3 s is ignored, a different item is not -------------
 await player.play({ item: { Id: 'i1' }, mediaSource: { Protocol: 'File', Path: path }, url: 'u', playerStartPositionTicks: 12345670000 });
-events.trigger(player, 'playbackstart', [{}]); await runTimers();
+events.trigger(player, 'playbackstart', [{}]); await runTimers(0);
 check('repeat within 3 s ignored', () => assert.equal(nav.length, 1));
 await player.play({ item: { Id: 'i3' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\other.mkv' }, url: 'u', playerStartPositionTicks: 0 });
-events.trigger(player, 'playbackstart', [{}]); await runTimers();
+events.trigger(player, 'playbackstart', [{}]); await runTimers(0);
 check('a different video launches', () => { assert.equal(nav.length, 2); assert.ok(nav[1].startsWith('jfplay:v1/0/')); });
 
 // --- 5. not a file: toast, no link ------------------------------------------------
 await player.play({ item: { Id: 'i4' }, mediaSource: { Protocol: 'Http', Path: 'https://example.invalid/x' }, url: 'u' });
-events.trigger(player, 'playbackstart', [{}]); await runTimers();
+events.trigger(player, 'playbackstart', [{}]); await runTimers(0);
 check('http source: no link, a toast', () => { assert.equal(nav.length, 2); assert.equal(toasts.length, 1); });
 
 // --- 6. fallback timer alone also finishes (no playbackstart) ----------------------
 await player.play({ item: { Id: 'i5' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\third.mkv' }, url: 'u' });
+await runTimers(0);
+check('without playbackstart nothing opens before 3 s', () => assert.equal(nav.length, 2));
 await runTimers();
 check('3 s fallback finishes without playbackstart', () => assert.equal(nav.length, 3));
 

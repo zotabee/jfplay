@@ -59,5 +59,7 @@ if ($register.ExitCode -ne 0) {
 Write-Host "Installed: $exe"
 Write-Host 'jfplay: links now open with it.'
 Write-Host ''
-Write-Host 'Next: install jfplay.user.js in Violentmonkey, reload Jellyfin and press Play.'
+Write-Host 'Next: install the userscript in Violentmonkey from'
+Write-Host '  https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js'
+Write-Host 'then reload Jellyfin and press Play.'
 Write-Host 'The first time, your browser asks whether Jellyfin may open jfplay links: tick "Always allow".'
