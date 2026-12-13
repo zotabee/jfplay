@@ -27,6 +27,7 @@ jobs:
         run: node tests/test-userscript.mjs
 
   exe:
+    name: exe (${{ matrix.variant }})
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -35,17 +36,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Needs the .NET 11 Runtime (or newer) on the PC.
-          - variant: needs-dotnet
-            suffix: -needs-dotnet
-            publish: ''
-          # Need nothing on the PC. Candidates: one of the two stays for the release.
-          - variant: aot
-            suffix: -standalone-aot
+          # Self-contained, built with Native AOT: needs nothing on the PC.
+          - variant: self-contained
+            suffix: -self-contained
             publish: --self-contained true -p:PublishAot=true -p:PublishSingleFile=false -p:OptimizationPreference=Size -p:DebugType=none
-          - variant: r2r
-            suffix: -standalone-r2r
-            publish: --self-contained true -p:PublishTrimmed=true -p:PublishReadyToRun=true -p:EnableCompressionInSingleFile=true -p:EventSourceSupport=false
+          # Not self-contained (framework-dependent single file, the csproj default): needs the .NET 11 runtime or newer.
+          - variant: framework-dependent
+            suffix: ''
+            publish: ''
     defaults:
       run:
         shell: pwsh
@@ -57,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The runner image has SDK 11.0.100; this gets the latest 11.0 patch, which the standalone exe embeds.
+      # The runner image has SDK 11.0.100; this gets the latest 11.0 patch, which the self-contained exe embeds.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '11.0.x'
@@ -88,7 +86,7 @@ jobs:
           SUFFIX: ${{ matrix.suffix }}
         run: |
           $version = ([xml](Get-Content -Raw src/jfplay.csproj)).Project.PropertyGroup.Version
-          $name = "jfplay-$version$env:SUFFIX"
+          $name = "jfplay-$version-win-x64$env:SUFFIX"
           $stage = New-Item -ItemType Directory -Force -Path "stage/$name"
           Copy-Item out/jfplay.exe, jfplay.ini, install.ps1, uninstall.ps1, README.md, LICENSE -Destination $stage
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -152,8 +150,8 @@ jobs:
           cat > notes.md <<'EOF'
           Download one of the two zips:
 
-          - **jfplay-@V@.zip** works on any Windows 10/11 x64 PC.
-          - **jfplay-@V@-needs-dotnet.zip** is smaller, but needs the .NET 11 Runtime: `winget install Microsoft.DotNet.Runtime.11`
+          - **jfplay-@V@-win-x64-self-contained.zip** needs nothing extra (built with Native AOT).
+          - **jfplay-@V@-win-x64.zip** is not self-contained: it is smaller, but needs the [.NET 11 runtime](https://dotnet.microsoft.com/download/dotnet/11.0/runtime) or newer (`winget install Microsoft.DotNet.Runtime.11`).
 
           Extract it (right-click > Extract All), open PowerShell 7 in the extracted folder and run:
 
@@ -161,9 +159,11 @@ jobs:
           pwsh -ExecutionPolicy Bypass -File .\install.ps1
           ```
 
+          The built-in Windows PowerShell works too: write `powershell` instead of `pwsh`.
+
           Then install the userscript and press Play: see [Install](https://github.com/zotabee/jfplay#install).
 
-          To check that a file was built by this repository's workflow from this tag: `gh attestation verify <file> -R zotabee/jfplay`. SHA256SUMS.txt lists the checksums of the zips.
+          To check that a zip (or the jfplay.exe in it) was built by this repository's workflow from this tag: `gh attestation verify <zip> -R zotabee/jfplay --source-ref refs/tags/v@V@`. SHA256SUMS.txt lists the checksums of the zips.
           EOF
           sed -i "s/@V@/${TAG#v}/g" notes.md
           gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "jfplay ${TAG#v}" --notes-file notes.md

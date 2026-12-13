@@ -7,8 +7,8 @@ No admin rights needed.
 - From a release zip: installs the ready-made jfplay.exe that sits next to this script.
 - From the source code: builds jfplay.exe first, which needs the .NET 11 SDK (or newer):
   winget install Microsoft.DotNet.SDK.11
-An existing jfplay.ini is updated to this version's file if you had not changed any setting in it;
-otherwise it is kept as it is.
+An existing jfplay.ini is replaced by this version's file only if its settings are the same as this
+version's (only comments differ, your own comments included); otherwise it is kept as it is.
 
 .PARAMETER InstallDir
 Where jfplay.exe and jfplay.ini go. Default: %LOCALAPPDATA%\Programs\jfplay
@@ -68,7 +68,7 @@ if (-not (Test-Path -LiteralPath $ini)) {
     Write-Host "Settings: $ini"
 } elseif ((Get-SettingLines $ini) -ceq (Get-SettingLines $iniSource)) {
     Copy-Item -LiteralPath $iniSource -Destination $ini -Force
-    Write-Host "Settings updated to this version's file (you had not changed any setting): $ini"
+    Write-Host "Settings file replaced by this version's (your settings were the same as its settings): $ini"
 } else {
     Write-Host "Kept your settings: $ini"
     Write-Host "This version's default settings are in $iniSource; compare the two if you want its new comments or settings."
@@ -76,7 +76,7 @@ if (-not (Test-Path -LiteralPath $ini)) {
 
 $register = Start-Process -FilePath $exe -ArgumentList '--register' -NoNewWindow -Wait -PassThru
 if ($register.ExitCode -ne 0) {
-    throw "jfplay.exe --register failed (exit code $($register.ExitCode)). The jfplay.exe of the needs-dotnet zip needs the .NET 11 Runtime or newer: winget install Microsoft.DotNet.Runtime.11"
+    throw "jfplay.exe --register failed (exit code $($register.ExitCode)). The jfplay.exe that is not self-contained needs the .NET 11 runtime or newer: winget install Microsoft.DotNet.Runtime.11"
 }
 
 Write-Host "Installed: $exe"

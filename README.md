@@ -16,24 +16,31 @@ Trailers, theme videos, music and live TV channels still play in the browser.
 ## Requirements
 
 - Windows 11 x64 (or a Windows 10 edition still supported by .NET 11), with the Jellyfin server installed on the same PC, on Windows itself (not in Docker or WSL): jfplay opens the exact file path the server reports.
-- The [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) to build jfplay.exe: `winget install Microsoft.DotNet.SDK.11`
 - A browser with [Violentmonkey](https://violentmonkey.github.io/) (tested with LibreWolf).
 - A player: MPC-HC, mpv.net, mpc-qt, or any player with a command line.
 
 ## Install
 
-1. Get the project: `git clone https://github.com/zotabee/jfplay`, or **Code > Download ZIP** on GitHub and unzip it.
-2. Open PowerShell 7 in that folder (for example in Windows Terminal) and run:
+1. Download one zip from the [latest release](https://github.com/zotabee/jfplay/releases/latest):
+   - `jfplay-<version>-win-x64-self-contained.zip` needs nothing extra (built with Native AOT).
+   - `jfplay-<version>-win-x64.zip` is not self-contained: it is smaller, but needs the [.NET 11 runtime](https://dotnet.microsoft.com/download/dotnet/11.0/runtime) or newer (`winget install Microsoft.DotNet.Runtime.11`).
+
+   Extract it: right-click > **Extract All**.
+2. Open PowerShell 7 in the extracted folder (for example in Windows Terminal) and run:
    ```powershell
    pwsh -ExecutionPolicy Bypass -File .\install.ps1
    ```
-   Windows blocks scripts that come from the internet; `-ExecutionPolicy Bypass` lifts that for this one run only. The built-in Windows PowerShell works too: write `powershell` instead of `pwsh`. The script builds jfplay.exe, copies it and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay`, and registers `jfplay:` links for your Windows user (no admin rights needed).
+   Windows blocks scripts that come from the internet; `-ExecutionPolicy Bypass` lifts that for this one run only. The built-in Windows PowerShell works too: write `powershell` instead of `pwsh`. The script copies jfplay.exe and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay` and registers `jfplay:` links for your Windows user (no admin rights needed).
 3. Open [jfplay.user.js](https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js) with Violentmonkey installed and click **Install**. Violentmonkey then keeps the script up to date. If Jellyfin is not at `http://localhost:8096`, add your address in the script's settings in Violentmonkey as a match rule ending in `/web/*`, for example `http://192.168.1.10:8096/web/*`.
 4. Reload Jellyfin and press Play. The first time, the browser asks whether Jellyfin may open jfplay links: tick **Always allow** and click **Open link**.
 
+To build jfplay.exe yourself instead, run the same command in a clone of this repository (`git clone https://github.com/zotabee/jfplay`). It needs the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (`winget install Microsoft.DotNet.SDK.11`) and builds the jfplay.exe that is not self-contained.
+
+To check that a zip (or the jfplay.exe in it) was built by this repository's GitHub workflow, run `gh attestation verify <zip> -R zotabee/jfplay` (needs the [GitHub CLI](https://cli.github.com/)); add `--source-ref refs/tags/v<version>` to also check the version. To check only that the download is complete, compare `(Get-FileHash <zip>).Hash` with the release's `SHA256SUMS.txt`.
+
 ## Update
 
-Violentmonkey updates the userscript by itself. For jfplay.exe, get the new version (`git pull`, or a new zip) and run the install command again; your `jfplay.ini` is kept.
+Violentmonkey updates the userscript by itself. For jfplay.exe, download the new zip (or `git pull`) and run the install command again; your settings in `jfplay.ini` are kept.
 
 ## Settings
 
@@ -77,7 +84,7 @@ Disable the script in Violentmonkey and reload Jellyfin: Play uses the browser a
 
 ## Uninstall
 
-In the project folder, run `pwsh -ExecutionPolicy Bypass -File .\uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`; `powershell` works too), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
+In the extracted folder (or your clone), run `pwsh -ExecutionPolicy Bypass -File .\uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`; `powershell` works too), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
 
 ## Security
 
@@ -89,7 +96,7 @@ In the project folder, run `pwsh -ExecutionPolicy Bypass -File .\uninstall.ps1` 
 
 ## Tests
 
-The tests never start a player and never touch your installed jfplay. From the project folder:
+The tests never start a player and never touch your installed jfplay. In a clone of this repository, with the .NET 11 SDK installed:
 
 ```powershell
 dotnet publish src -c Release -o publish
