@@ -23,7 +23,11 @@ Trailers, theme videos, music and live TV channels still play in the browser.
 ## Install
 
 1. Get the project: `git clone https://github.com/zotabee/jfplay`, or **Code > Download ZIP** on GitHub and unzip it.
-2. In that folder, run `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Windows blocks scripts by default; `-ExecutionPolicy Bypass` lifts that for this one run only. The script builds jfplay.exe, copies it and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay`, and registers `jfplay:` links for your Windows user (no admin rights needed).
+2. Open PowerShell 7 in that folder (for example in Windows Terminal) and run:
+   ```powershell
+   pwsh -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+   Windows blocks scripts that come from the internet; `-ExecutionPolicy Bypass` lifts that for this one run only. The built-in Windows PowerShell works too: write `powershell` instead of `pwsh`. The script builds jfplay.exe, copies it and `jfplay.ini` to `%LOCALAPPDATA%\Programs\jfplay`, and registers `jfplay:` links for your Windows user (no admin rights needed).
 3. Open [jfplay.user.js](https://raw.githubusercontent.com/zotabee/jfplay/main/jfplay.user.js) with Violentmonkey installed and click **Install**. Violentmonkey then keeps the script up to date. If Jellyfin is not at `http://localhost:8096`, add your address in the script's settings in Violentmonkey as a match rule ending in `/web/*`, for example `http://192.168.1.10:8096/web/*`.
 4. Reload Jellyfin and press Play. The first time, the browser asks whether Jellyfin may open jfplay links: tick **Always allow** and click **Open link**.
 
@@ -73,13 +77,15 @@ Disable the script in Violentmonkey and reload Jellyfin: Play uses the browser a
 
 ## Uninstall
 
-In the project folder, run `powershell -ExecutionPolicy Bypass -File .\uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
+In the project folder, run `pwsh -ExecutionPolicy Bypass -File .\uninstall.ps1` (add `-KeepSettings` to keep `jfplay.ini`; `powershell` works too), then remove the script from Violentmonkey. To also clear the browser's "Always allow", open Jellyfin, click the icon left of the address and remove the "Open applications" permission.
 
 ## Security
 
 - The `jfplay:` link carries no password or access token, only the file path and the start position.
 - jfplay.exe only opens existing video files on drive-letter paths (local or mapped), and on `\\server\share` paths only if you allow them. The player and its arguments come only from your `jfplay.ini`, never from the link.
 - The browser asks before any website opens a `jfplay:` link. Only allow your Jellyfin address.
+- `install.ps1` removes Windows' "downloaded from the internet" mark from the installed jfplay.exe only, as installers do, so Windows does not show a security prompt when a `jfplay:` link starts it.
+- jfplay.exe is not code-signed. If Smart App Control is on, Windows may block it.
 
 ## Tests
 

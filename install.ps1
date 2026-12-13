@@ -1,10 +1,14 @@
 <#
 .SYNOPSIS
-Builds jfplay.exe, installs it for the current user and makes jfplay: links open with it.
+Installs jfplay.exe for the current user and makes jfplay: links open with it.
 
 .DESCRIPTION
-No admin rights needed. Needs the .NET 11 SDK (or newer): winget install Microsoft.DotNet.SDK.11
-Your jfplay.ini is kept if it already exists.
+No admin rights needed.
+- From a release zip: installs the ready-made jfplay.exe that sits next to this script.
+- From the source code: builds jfplay.exe first, which needs the .NET 11 SDK (or newer):
+  winget install Microsoft.DotNet.SDK.11
+An existing jfplay.ini is updated to this version's file if you had not changed any setting in it;
+otherwise it is kept as it is.
 
 .PARAMETER InstallDir
 Where jfplay.exe and jfplay.ini go. Default: %LOCALAPPDATA%\Programs\jfplay
@@ -16,44 +20,63 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# No usage data to Microsoft, no welcome banner, no ASP.NET development certificate on first use.
-$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-$env:DOTNET_NOLOGO = '1'
-$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+$exeSource = Join-Path $PSScriptRoot 'jfplay.exe'
+if (Test-Path -LiteralPath $exeSource) {
+    Write-Host 'Installing the ready-made jfplay.exe from this folder.'
+} else {
+    # Build from source. No usage data to Microsoft, no welcome banner, no ASP.NET development certificate.
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $env:DOTNET_NOLOGO = '1'
+    $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw 'The .NET SDK is not installed. Install it with: winget install Microsoft.DotNet.SDK.11'
-}
-$sdks = @(dotnet --list-sdks | Where-Object { $_ -match '^(\d+)\.' -and [int]$Matches[1] -ge 11 })
-if ($sdks.Count -eq 0) {
-    throw 'jfplay needs the .NET 11 SDK or newer. Install it with: winget install Microsoft.DotNet.SDK.11'
-}
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw 'Building jfplay.exe needs the .NET SDK. Install it with: winget install Microsoft.DotNet.SDK.11 (or download a ready-made release instead).'
+    }
+    $sdks = @(dotnet --list-sdks | Where-Object { $_ -match '^(\d+)\.' -and [int]$Matches[1] -ge 11 })
+    if ($sdks.Count -eq 0) {
+        throw 'Building jfplay.exe needs the .NET 11 SDK or newer. Install it with: winget install Microsoft.DotNet.SDK.11'
+    }
 
-$publishDir = Join-Path $PSScriptRoot 'publish'
-dotnet publish (Join-Path $PSScriptRoot 'src\jfplay.csproj') --configuration Release --output $publishDir --nologo
-if ($LASTEXITCODE -ne 0) {
-    throw "Building jfplay.exe failed (dotnet publish exit code $LASTEXITCODE)."
+    $publishDir = Join-Path $PSScriptRoot 'publish'
+    dotnet publish (Join-Path $PSScriptRoot 'src\jfplay.csproj') --configuration Release --output $publishDir --nologo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Building jfplay.exe failed (dotnet publish exit code $LASTEXITCODE)."
+    }
+    $exeSource = Join-Path $publishDir 'jfplay.exe'
 }
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exe = Join-Path $InstallDir 'jfplay.exe'
 try {
-    Copy-Item -LiteralPath (Join-Path $publishDir 'jfplay.exe') -Destination $exe -Force
+    Copy-Item -LiteralPath $exeSource -Destination $exe -Force
 } catch {
     throw "Could not replace $exe. Is a jfplay message box still open? Close it and run install.ps1 again."
 }
+# A copy keeps the zip's "downloaded from the internet" mark. Remove it from the installed jfplay.exe
+# only, as installers do, so Windows does not show a security prompt when a jfplay: link starts it.
+Unblock-File -LiteralPath $exe
 
-$ini = Join-Path $InstallDir 'jfplay.ini'
-if (Test-Path -LiteralPath $ini) {
-    Write-Host "Kept your settings: $ini"
-} else {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'jfplay.ini') -Destination $ini
-    Write-Host "Settings: $ini"
+# The setting lines of an ini file, without comments and blank lines.
+function Get-SettingLines([string]$file) {
+    @(Get-Content -LiteralPath $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^[;#]' }) -join "`n"
 }
 
-$register = Start-Process -FilePath $exe -ArgumentList '--register' -Wait -PassThru
+$iniSource = Join-Path $PSScriptRoot 'jfplay.ini'
+$ini = Join-Path $InstallDir 'jfplay.ini'
+if (-not (Test-Path -LiteralPath $ini)) {
+    Copy-Item -LiteralPath $iniSource -Destination $ini
+    Write-Host "Settings: $ini"
+} elseif ((Get-SettingLines $ini) -ceq (Get-SettingLines $iniSource)) {
+    Copy-Item -LiteralPath $iniSource -Destination $ini -Force
+    Write-Host "Settings updated to this version's file (you had not changed any setting): $ini"
+} else {
+    Write-Host "Kept your settings: $ini"
+    Write-Host "This version's default settings are in $iniSource; compare the two if you want its new comments or settings."
+}
+
+$register = Start-Process -FilePath $exe -ArgumentList '--register' -NoNewWindow -Wait -PassThru
 if ($register.ExitCode -ne 0) {
-    throw "jfplay.exe --register failed (exit code $($register.ExitCode))."
+    throw "jfplay.exe --register failed (exit code $($register.ExitCode)). The jfplay.exe of the needs-dotnet zip needs the .NET 11 Runtime or newer: winget install Microsoft.DotNet.Runtime.11"
 }
 
 Write-Host "Installed: $exe"

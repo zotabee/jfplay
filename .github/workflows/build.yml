@@ -1,0 +1,169 @@
+name: build
+
+# Every push builds and tests jfplay.exe. Pushing a signed version tag (v1.0) also publishes a release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  userscript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the userscript
+        run: node tests/test-userscript.mjs
+
+  exe:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Needs the .NET 11 Runtime (or newer) on the PC.
+          - variant: needs-dotnet
+            suffix: -needs-dotnet
+            publish: ''
+          # Need nothing on the PC. Candidates: one of the two stays for the release.
+          - variant: aot
+            suffix: -standalone-aot
+            publish: --self-contained true -p:PublishAot=true -p:PublishSingleFile=false -p:OptimizationPreference=Size -p:DebugType=none
+          - variant: r2r
+            suffix: -standalone-r2r
+            publish: --self-contained true -p:PublishTrimmed=true -p:PublishReadyToRun=true -p:EnableCompressionInSingleFile=true -p:EventSourceSupport=false
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner image has SDK 11.0.100; this gets the latest 11.0 patch, which the standalone exe embeds.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = ([xml](Get-Content -Raw src/jfplay.csproj)).Project.PropertyGroup.Version
+          if ("v$version" -cne $env:TAG) { throw "Tag $env:TAG does not match <Version>$version</Version> in src/jfplay.csproj" }
+
+      - name: Build
+        env:
+          PUBLISH_ARGS: ${{ matrix.publish }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet --version
+          $extra = @($env:PUBLISH_ARGS -split ' ' | Where-Object { $_ })
+          dotnet publish src/jfplay.csproj -c Release -o out -p:ContinuousIntegrationBuild=true -p:TreatWarningsAsErrors=true @extra
+          Get-ChildItem out | Format-Table Name, Length -AutoSize
+
+      - name: Test jfplay.exe (dry runs only, no player is started)
+        run: pwsh -NoProfile -File tests/test-jfplay.ps1 -Exe out/jfplay.exe
+
+      - name: Package
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          $version = ([xml](Get-Content -Raw src/jfplay.csproj)).Project.PropertyGroup.Version
+          $name = "jfplay-$version$env:SUFFIX"
+          $stage = New-Item -ItemType Directory -Force -Path "stage/$name"
+          Copy-Item out/jfplay.exe, jfplay.ini, install.ps1, uninstall.ps1, README.md, LICENSE -Destination $stage
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip"
+          function Get-Sha256([string]$file) { (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() }
+          # sha256sum format, LF line ends. .sha256: the zip, for SHA256SUMS.txt. .subjects: the zip and its jfplay.exe, for the attestation.
+          [IO.File]::WriteAllText("$PWD/dist/$name.sha256", "$(Get-Sha256 "dist/$name.zip")  $name.zip`n")
+          [IO.File]::WriteAllText("$PWD/dist/$name.subjects", "$(Get-Sha256 "dist/$name.zip")  $name.zip`n$(Get-Sha256 "$stage/jfplay.exe")  $name/jfplay.exe`n")
+          Get-Content dist/*.subjects
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jfplay-${{ matrix.variant }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [userscript, exe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write      # create the release and upload its files
+      id-token: write      # sign the attestation (Sigstore)
+      attestations: write  # store the attestation
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the tag (annotated, signature verified by GitHub, commit on main)
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")
+          if [ "$(jq -r .object.type <<<"$ref")" != tag ]; then echo "::error::$TAG is not an annotated tag"; exit 1; fi
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref")")
+          if [ "$(jq -r .verification.verified <<<"$tag")" != true ]; then echo "::error::GitHub did not verify the tag signature: $(jq -r .verification.reason <<<"$tag")"; exit 1; fi
+          if [ "$(jq -r .object.sha <<<"$tag")" != "$GITHUB_SHA" ]; then echo "::error::$TAG does not point at $GITHUB_SHA"; exit 1; fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          case "$status" in identical|behind) ;; *) echo "::error::The tagged commit is not on main (compare: $status)"; exit 1;; esac
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jfplay-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          cat *.sha256 > SHA256SUMS.txt
+          cat *.subjects > ../subjects.txt
+          sha256sum --check SHA256SUMS.txt
+          cat ../subjects.txt
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: subjects.txt
+
+      - name: Create the release
+        run: |
+          cat > notes.md <<'EOF'
+          Download one of the two zips:
+
+          - **jfplay-@V@.zip** works on any Windows 10/11 x64 PC.
+          - **jfplay-@V@-needs-dotnet.zip** is smaller, but needs the .NET 11 Runtime: `winget install Microsoft.DotNet.Runtime.11`
+
+          Extract it (right-click > Extract All), open PowerShell 7 in the extracted folder and run:
+
+          ```powershell
+          pwsh -ExecutionPolicy Bypass -File .\install.ps1
+          ```
+
+          Then install the userscript and press Play: see [Install](https://github.com/zotabee/jfplay#install).
+
+          To check that a file was built by this repository's workflow from this tag: `gh attestation verify <file> -R zotabee/jfplay`. SHA256SUMS.txt lists the checksums of the zips.
+          EOF
+          sed -i "s/@V@/${TAG#v}/g" notes.md
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "jfplay ${TAG#v}" --notes-file notes.md
