@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         jfplay
 // @namespace    https://github.com/zotabee/jfplay
-// @version      1.0
+// @version      1.1
 // @description  Play movies and episodes from the Jellyfin web UI in a desktop player (MPC-HC, mpv.net, mpc-qt) through jfplay.exe.
 // @author       zotabee
 // @license      MIT
@@ -217,7 +217,12 @@
       }
     }
 
+    // A Stop that comes before _jfFinish (a phone Stop right after Play, or a new Play that replaces
+    // this one) cancels the launch. _jfFinish takes the launch before it stops, so its own stop still opens it.
     stop() {
+      if (this._jfLaunch) log('stopped before the launch: nothing opened');
+      clearTimeout(this._jfFallback);
+      this._jfLaunch = null;
       const src = this._jfSrc;
       this._jfSrc = null;
       if (src) this._jfEvents.trigger(this, 'stopped', [{ src }]);
@@ -260,6 +265,11 @@
     }
 
     setVolume() {}
+
+    // The VolumeUp / VolumeDown remote commands call these on a desktop browser.
+    volumeUp() {}
+
+    volumeDown() {}
 
     isMuted() {
       return false;

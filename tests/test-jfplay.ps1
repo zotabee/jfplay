@@ -87,12 +87,12 @@ try {
     # --- players and arguments
     SetIni @{}
     $r = Run @('--dry-run', (Link $movie 1234567))
-    Check 'MPC-HC: resume, close, odd file name' $r 0 "`"$movie`" /new /play /fullscreen /start 1234567 /close"
+    Check 'MPC-HC: resume, close, odd file name' $r 0 "`"$movie`" /play /fullscreen /start 1234567 /close"
     Check 'player path from an environment variable' $r 0 "$players\mpc-hc64.exe"
 
     SetIni @{ 'close_at_end = yes' = 'close_at_end = no' }
     $r = Run @('--dry-run', (Link $movie 0))
-    Check 'close_at_end = no' $r 0 "`"$movie`" /new /play /fullscreen /start 0"
+    Check 'close_at_end = no' $r 0 "`"$movie`" /play /fullscreen /start 0"
     if ($r.Out -match '/close') { Fail 'close_at_end = no drops /close' $r.Out }
 
     SetIni @{ 'player = MPC-HC' = 'player = mpv.net' }
@@ -155,10 +155,10 @@ try {
     Check 'global key inside a section' (Run @('--dry-run', (Link $movie))) 1 'must come before the first [section]'
     SetIni @{ '(\[MPC-HC\]\r?\n)' = "`$1path = C:\nope.exe`r`n" }
     Check 'key set twice' (Run @('--dry-run', (Link $movie))) 1 'is set twice'
-    SetIni @{ '"\{file\}" /new' = '/new' }
+    SetIni @{ '"\{file\}" /play' = '/play' }
     Check 'args without {file}' (Run @('--dry-run', (Link $movie))) 1 'must contain {file}'
-    SetIni @{ '"\{file\}" /new /play' = '"{file}" /title "A  B" /new /play' }
-    Check 'quoted double spaces kept' (Run @('--dry-run', (Link $movie 0))) 0 '/title "A  B" /new'
+    SetIni @{ '"\{file\}" /play' = '"{file}" /title "A  B" /play' }
+    Check 'quoted double spaces kept' (Run @('--dry-run', (Link $movie 0))) 0 '/title "A  B" /play'
     SetIni @{ 'mpc-hc64\.exe' = 'nosuchplayer.exe' }
     Check 'player exe missing' (Run @('--dry-run', (Link $movie))) 1 'was not found'
     # An ini saved in the PC's ANSI code page, as older editors do (only testable where that code page has 'é').
@@ -172,7 +172,7 @@ try {
     }
     SetIni @{}
     [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini), [Text.Encoding]::Unicode)
-    Check 'UTF-16 ini' (Run @('--dry-run', (Link $movie 0))) 0 '/new /play /fullscreen /start 0 /close'
+    Check 'UTF-16 ini' (Run @('--dry-run', (Link $movie 0))) 0 "`"$movie`" /play /fullscreen /start 0 /close"
     Remove-Item -LiteralPath $ini
     Check 'missing ini' (Run @('--dry-run', (Link $movie))) 1 'settings file is missing'
 }

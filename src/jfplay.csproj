@@ -19,7 +19,7 @@
     <AssemblyTitle>jfplay</AssemblyTitle>
     <Product>jfplay</Product>
     <Description>Opens jfplay: links in a desktop video player</Description>
-    <Version>1.0</Version>
+    <Version>1.1</Version>
     <DebugType>embedded</DebugType>
     <!-- Keep the build folder (and so the Windows user name) out of the exe. -->
     <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>

@@ -143,6 +143,55 @@ check('profile has direct play + placeholder transcode', () => {
   assert.equal(profile.TranscodingProfiles[0].Type, 'Video');
 });
 
+// --- 8. a Stop before the launch cancels it (a phone Stop right after Play) ---------------
+await player.play({ item: { Id: 'i6' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\fourth.mkv' }, url: 'u' });
+events.trigger(player, 'playbackstart', [{}]);
+await playbackManager.stop(player);
+check('a Stop before the launch clears the fallback timer', () => assert.equal(timers.some((t) => t.ms === 3000), false));
+await runTimers();
+check('a Stop before the launch opens no link', () => { assert.equal(nav.length, 3); assert.equal(player.currentSrc(), null); });
+await player.play({ item: { Id: 'i6' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\fourth b.mkv' }, url: 'u' });
+await playbackManager.stop(player);
+await runTimers();
+check('a Stop before the 3 s fallback opens no link', () => { assert.equal(nav.length, 3); assert.equal(timers.length, 0); });
+
+// --- 9. the stop in _jfFinish itself still opens the link ----------------------------------
+const stopsBefore = stopCalls;
+await player.play({ item: { Id: 'i7' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\fifth.mkv' }, url: 'u' });
+events.trigger(player, 'playbackstart', [{}]);
+await runTimers();
+check('the self-stop still opens exactly one link', () => {
+  assert.equal(stopCalls - stopsBefore, 1);
+  assert.equal(nav.length, 4);
+  assert.equal(Buffer.from(nav[3].split('/')[2], 'hex').toString('utf8'), 'D:\\Videos\\fifth.mkv');
+});
+
+// --- 10. a new Play before the launch replaces it: only the new one opens -------------------
+// Before it plays the new item, playbackManager stops the current player itself (player.stop(false)),
+// then waits for the server while the first launch's pending 0 ms tick runs.
+await player.play({ item: { Id: 'i8' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\sixth.mkv' }, url: 'u' });
+events.trigger(player, 'playbackstart', [{}]);
+await player.stop(false);
+await runTimers(0);
+check('a Play replaced before its launch opens nothing', () => assert.equal(nav.length, 4));
+await player.play({ item: { Id: 'i9' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\seventh.mkv' }, url: 'u', playerStartPositionTicks: 600000000 });
+events.trigger(player, 'playbackstart', [{}]);
+await runTimers();
+check('a second Play after a stop before the launch still launches, once', () => {
+  assert.equal(nav.length, 5);
+  assert.ok(nav[4].startsWith('jfplay:v1/60000/'), nav[4]);
+  assert.equal(Buffer.from(nav[4].split('/')[2], 'hex').toString('utf8'), 'D:\\Videos\\seventh.mkv');
+  assert.equal(timers.length, 0);
+});
+
+// --- 11. VolumeUp / VolumeDown from a phone ---------------------------------------------------
+// A desktop browser has no physical volume control, so playbackManager calls player.volumeUp() / volumeDown().
+await player.play({ item: { Id: 'i10' }, mediaSource: { Protocol: 'File', Path: 'D:\\Videos\\eighth.mkv' }, url: 'u' });
+events.trigger(player, 'playbackstart', [{}]);
+check('volumeUp / volumeDown exist and do not throw', () => { player.volumeUp(); player.volumeDown(); assert.equal(player.getVolume(), 100); });
+await runTimers();
+check('volume commands before the launch do not cancel it', () => assert.equal(nav.length, 6));
+
 for (const [ok, name] of results) console.log(ok, name);
 const failed = results.filter((r) => r[0] === 'FAIL').length;
 console.log(`${results.length - failed} passed, ${failed} failed`);

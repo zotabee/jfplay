@@ -42,6 +42,8 @@ To check that a zip (or the jfplay.exe in it) was built by this repository's Git
 
 Violentmonkey updates the userscript by itself. For jfplay.exe, download the new zip (or `git pull`) and run the install command again; your settings in `jfplay.ini` are kept.
 
+**Upgrading from 1.0:** `install.ps1` keeps your `jfplay.ini`, so it still has `/new` (a new MPC-HC window for each video). For one window, where a new video replaces the one playing, remove `/new` from the `args` line in the `[MPC-HC]` section.
+
 ## Settings
 
 Edit `%LOCALAPPDATA%\Programs\jfplay\jfplay.ini`. Changes apply at the next Play. Comments go on their own line, starting with `;`.
@@ -54,7 +56,7 @@ close_at_end = yes
 
 [MPC-HC]
 path  = %ProgramFiles%\MPC-HC\mpc-hc64.exe
-args  = "{file}" /new /play /fullscreen /start {startms} {close}
+args  = "{file}" /play /fullscreen /start {startms} {close}
 close = /close
 ```
 
@@ -67,9 +69,21 @@ The switches in the default file were checked against MPC-HC 2.8.6, mpv.net 7.1.
 
 | Player | Notes |
 |---|---|
-| MPC-HC | `/new` opens its own window. Without it, MPC-HC hands the file to a window that is already open and ignores `/fullscreen`. `/close` only works together with `/play`. If "Remember file position" is on in MPC-HC, it wins over `/start 0`. |
+| MPC-HC | With MPC-HC's default "Use the same player for each media file" (Options > Player > General), a new video goes to the MPC-HC window that is already open and replaces the one playing. With "Open a new player for each media file played", or with `/new` added to `args`, each video gets its own window. `/fullscreen` only works when no MPC-HC window is open yet: a window in fullscreen stays fullscreen, but if you left fullscreen, the next video plays in a window. "Launch files in fullscreen" (Options > Playback > Fullscreen) forces fullscreen for every file MPC-HC opens. `/close` only works together with `/play`. Once an MPC-HC window has received `/close`, it also closes at the end of every later video until you close that window, even with `close_at_end = no`. If "Remember file position" is on in MPC-HC, it wins over `/start 0`. |
 | mpv.net | `--process-instance=multi` is needed. Without it, mpv.net drops every option when one of its windows is already open. `--autocreate-playlist=no` stops it from playing the rest of the folder. `--resume-playback=no` makes Jellyfin's start position win over mpv.net's own "watch later" position. |
 | mpc-qt | Has no command-line switches for fullscreen, start position or closing. Use its own options: "Launch files in fullscreen", "Remember file position", "After playback: Exit". Jellyfin's resume point does not reach mpc-qt; "Remember file position" uses mpc-qt's own history, also when you choose Play from the beginning. |
+
+## Play from your phone
+
+You can cast from the Jellyfin phone app to the browser on your PC, and the video opens in your player there. Tested with the Jellyfin Android app and LibreWolf.
+
+- In the Jellyfin app on your phone, tap the cast icon, pick the browser session (for example "Firefox - Jellyfin Web"), then press Play.
+- The Jellyfin page must stay open in the browser. A background tab or a minimized browser window is fine; the player may open about a second later.
+- Display mirroring: the browser tab follows the phone, so each movie or episode page you open on the phone also opens in the tab. You can switch this off in the phone's cast menu.
+- Play, Resume and Play from the beginning open the player. "Play next" and "Add to queue" do not queue anything: they start that item right away, from the beginning.
+- The phone's pause, stop, seek and volume buttons do nothing, and the phone shows nothing playing. Control playback in the player itself, or with an MPC-HC remote app: turn on Options > Player > Web Interface in MPC-HC, and use it only on a trusted home network.
+- With `close_at_end = yes`, the player closes at the end of the video. The next episode does not start by itself.
+- With two Jellyfin tabs open, only one of them opens the player.
 
 ## Limitations
 
